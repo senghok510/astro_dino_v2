@@ -1,0 +1,6 @@
+method                       trainable  accuracy  macro_f1
+---------------------------  ---------  --------  --------
+LoRA (q,v) + MLP             113,418    0.7807    0.7589  
+Last block + MLP             1,876,362  0.7632    0.7444  
+Frozen + MLP (val-selected)  101,130    0.6694    0.6403  
+Frozen + MLP (final epoch)   101,130    0.6657    0.6395  

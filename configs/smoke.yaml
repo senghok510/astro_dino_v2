@@ -1,0 +1,23 @@
+# Offline smoke test: generated images, a tiny head, two epochs, CPU.
+# Verifies the pipeline end to end without the 2.5 GB download or a GPU.
+# The real backbone is still fetched from torch.hub, so use --mode frozen with
+# a cached backbone, or run `make test` for a fully offline check.
+name: smoke
+seed: 7
+device: cpu
+num_workers: 0
+
+data:
+  dataset_id: synthetic
+  revision: null
+  limit: 200
+  image_size: 56
+
+model:
+  backbone: dinov2_vits14
+  mode: frozen
+  hidden_dim: 32
+
+optim:
+  epochs: 2
+  batch_size: 16

@@ -1,0 +1,28 @@
+# Run outputs and caches
+runs/
+.cache/
+*.pt
+*.npz
+
+# Keep the committed result artefacts
+!results/**/*.json
+!results/**/*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.venv/
+venv/
+
+# Editors / OS
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+.idea/

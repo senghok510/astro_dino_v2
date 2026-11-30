@@ -1,0 +1,19 @@
+# Paper section 5.1 / figure 4: attention maps from the original DINO ViT-S/8
+# as naive, unsupervised segmentation masks.
+name: attention_vits8
+seed: 42
+device: auto
+num_workers: 2
+
+data:
+  dataset_id: MultimodalUniverse/gz10
+  revision: eed0f087b8e3eb3316d303a8244199c2667d46fb
+  image_size: 224
+
+attention:
+  model: dino_vits8
+  input_size: 224
+  patch_size: 8
+  # Discard the bottom 60% of cumulative attention mass, keeping the top ~40%.
+  cumulative_cutoff: 0.60
+  image_indices: [0, 1, 2]

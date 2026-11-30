@@ -1,0 +1,35 @@
+# Beyond the paper: LoRA adapters on the last block's query/value projections.
+# ~113k trainable parameters (0.5% of the model) against the 7.1M of a full
+# last-block unfreeze.
+name: lora_vits14
+seed: 42
+device: auto
+num_workers: 4
+amp: false
+deterministic: true
+
+data:
+  dataset_id: MultimodalUniverse/gz10
+  revision: eed0f087b8e3eb3316d303a8244199c2667d46fb
+  image_size: 224
+  test_size: 0.20
+  val_size: 0.20
+  augment: false
+
+model:
+  backbone: dinov2_vits14
+  mode: lora
+  hidden_dim: 256
+
+optim:
+  epochs: 30
+  batch_size: 64
+  head_lr: 0.001
+  select_metric: macro_f1
+
+lora:
+  rank: 8
+  alpha: 16
+  lr: 0.0001
+  targets: [q, v]
+  last_n_blocks: 1

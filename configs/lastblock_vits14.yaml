@@ -1,0 +1,29 @@
+# Beyond the paper: unfreeze the final transformer block alongside the head.
+# Tests how much of the ViT-S/14 -> ViT-L/14 gap closes by adapting instead of
+# scaling the backbone.
+name: lastblock_vits14
+seed: 42
+device: auto
+num_workers: 4
+amp: false
+deterministic: true
+
+data:
+  dataset_id: MultimodalUniverse/gz10
+  revision: eed0f087b8e3eb3316d303a8244199c2667d46fb
+  image_size: 224
+  test_size: 0.20
+  val_size: 0.20
+  augment: false
+
+model:
+  backbone: dinov2_vits14
+  mode: lastblock
+  hidden_dim: 256
+
+optim:
+  epochs: 30
+  batch_size: 64
+  head_lr: 0.001
+  backbone_lr: 0.00001
+  select_metric: macro_f1
