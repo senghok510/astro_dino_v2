@@ -1,0 +1,27 @@
+# Paper section 5.2 / table 1: frozen DINOv2 ViT-L/14 embeddings + MLP probe.
+# Reference Top-1 accuracy reported in the paper: 73%.
+name: frozen_vitl14
+seed: 42
+device: auto
+num_workers: 4
+amp: false
+deterministic: true
+
+data:
+  dataset_id: MultimodalUniverse/gz10
+  revision: eed0f087b8e3eb3316d303a8244199c2667d46fb
+  image_size: 224
+  test_size: 0.20
+  val_size: 0.20
+  augment: false
+
+model:
+  backbone: dinov2_vitl14
+  mode: frozen
+  hidden_dim: 256
+
+optim:
+  epochs: 30
+  batch_size: 64
+  head_lr: 0.001
+  select_metric: macro_f1
