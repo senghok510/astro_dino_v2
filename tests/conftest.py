@@ -64,6 +64,21 @@ class StubDINOv2(nn.Module):
             tokens = block(tokens)
         return self.norm(tokens).mean(dim=1)
 
+    def get_intermediate_layers(
+        self, images: torch.Tensor, n: int = 1, return_class_token: bool = False, norm: bool = True
+    ):
+        """Mirror the real DINOv2 API: the last n layers' patch tokens (+ CLS)."""
+        tokens = self.patch_embed(images).flatten(2).transpose(1, 2)
+        outputs = []
+        for block in self.blocks:
+            tokens = block(tokens)
+            outputs.append(self.norm(tokens) if norm else tokens)
+        selected = outputs[-n:]
+        if not return_class_token:
+            return tuple(selected)
+        # The real model keeps CLS separate from the patch tokens.
+        return tuple((t, t.mean(dim=1)) for t in selected)
+
     def get_last_selfattention(self, images: torch.Tensor) -> torch.Tensor:
         """Deterministic stand-in shaped ``[batch, heads, tokens, tokens]``."""
         tokens = self.patch_embed(images).flatten(2).transpose(1, 2)

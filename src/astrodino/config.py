@@ -18,17 +18,81 @@ from typing import Any
 
 import yaml
 
-# Embedding width of each DINOv2 backbone exposed on torch.hub. The paper
-# reports Top-1 accuracy for ViT-S/14 (67%) and ViT-L/14 (73%); the notebooks
-# only ever ran ViT-S/14.
+
+@dataclass(frozen=True)
+class BackboneSpec:
+    """Identity of one pretrained backbone.
+
+    ``patch`` matters more than it looks: DINOv2 is patch-14 and DINOv3 is
+    patch-16, so the valid input sizes differ between families and the
+    attention grid for a given input size differs too.
+    """
+
+    embed_dim: int
+    patch: int
+    family: str
+    # torch.hub entrypoint (DINOv2) or Hugging Face repo id (DINOv3).
+    source: str
+    params_m: float
+    # Corpus the weights were trained on; "sat493m" is satellite/aerial imagery.
+    corpus: str = "lvd142m"
+    gated: bool = False
+
+
+# The paper evaluates DINOv2 ViT-S/14 (67%) and ViT-L/14 (73%).
+# DINOv3 (Meta, Aug 2025) is the current generation of the family: patch-16,
+# trained on LVD-1689M, with satellite variants trained on SAT-493M. Its
+# weights are license-gated, so they need an accepted licence plus an HF token.
+BACKBONES: dict[str, BackboneSpec] = {
+    # --- DINOv2: what the paper used -------------------------------------
+    "dinov2_vits14": BackboneSpec(384, 14, "dinov2", "dinov2_vits14", 21),
+    "dinov2_vitb14": BackboneSpec(768, 14, "dinov2", "dinov2_vitb14", 86),
+    "dinov2_vitl14": BackboneSpec(1024, 14, "dinov2", "dinov2_vitl14", 300),
+    "dinov2_vitg14": BackboneSpec(1536, 14, "dinov2", "dinov2_vitg14", 1100),
+    # --- DINOv3 on web images (LVD-1689M) --------------------------------
+    "dinov3_vits16": BackboneSpec(
+        384, 16, "dinov3", "facebook/dinov3-vits16-pretrain-lvd1689m", 21,
+        "lvd1689m", gated=True),
+    "dinov3_vitsplus16": BackboneSpec(
+        384, 16, "dinov3", "facebook/dinov3-vits16plus-pretrain-lvd1689m", 29,
+        "lvd1689m", gated=True),
+    "dinov3_vitb16": BackboneSpec(
+        768, 16, "dinov3", "facebook/dinov3-vitb16-pretrain-lvd1689m", 86,
+        "lvd1689m", gated=True),
+    "dinov3_vitl16": BackboneSpec(
+        1024, 16, "dinov3", "facebook/dinov3-vitl16-pretrain-lvd1689m", 300,
+        "lvd1689m", gated=True),
+    "dinov3_vithplus16": BackboneSpec(
+        1280, 16, "dinov3", "facebook/dinov3-vith16plus-pretrain-lvd1689m", 840,
+        "lvd1689m", gated=True),
+    "dinov3_vit7b16": BackboneSpec(
+        4096, 16, "dinov3", "facebook/dinov3-vit7b16-pretrain-lvd1689m", 6716,
+        "lvd1689m", gated=True),
+    # --- DINOv3 on satellite imagery (SAT-493M) --------------------------
+    # Worth testing on galaxies: overhead, orientation-free, faint extended
+    # sources on noisy backgrounds -- structurally closer to astronomy than
+    # web photos are.
+    "dinov3_vitl16_sat": BackboneSpec(
+        1024, 16, "dinov3", "facebook/dinov3-vitl16-pretrain-sat493m", 300,
+        "sat493m", gated=True),
+    "dinov3_vit7b16_sat": BackboneSpec(
+        4096, 16, "dinov3", "facebook/dinov3-vit7b16-pretrain-sat493m", 6716,
+        "sat493m", gated=True),
+}
+
+# Kept as a plain mapping because it reads well in error messages and tests.
 BACKBONE_EMBEDDING_DIMS: dict[str, int] = {
-    "dinov2_vits14": 384,
-    "dinov2_vitb14": 768,
-    "dinov2_vitl14": 1024,
-    "dinov2_vitg14": 1536,
+    name: spec.embed_dim for name, spec in BACKBONES.items()
 }
 
 ADAPTATION_MODES = ("frozen", "lastblock", "lora", "full")
+
+# How a sequence of tokens becomes one feature vector.
+#   cls        - the CLS token alone (what the paper and the notebooks used)
+#   cls_patch  - CLS concatenated with the mean patch token; the standard
+#                DINOv2 linear-probe recipe, and usually worth a point or two
+#   patch_mean - the mean patch token alone
+POOLINGS = ("cls", "cls_patch", "patch_mean")
 
 # Revision of MultimodalUniverse/gz10 used for every number quoted in this
 # repository. The notebooks resolved the dataset SHA at runtime, which silently
@@ -61,10 +125,8 @@ class DataConfig:
             raise ValueError(f"test_size must be in (0, 1), got {self.test_size}")
         if not 0.0 <= self.val_size < 1.0:
             raise ValueError(f"val_size must be in [0, 1), got {self.val_size}")
-        if self.image_size % 14 != 0:
-            raise ValueError(
-                f"image_size must be a multiple of the ViT/14 patch size, got {self.image_size}"
-            )
+        if self.image_size < 32:
+            raise ValueError(f"image_size must be at least 32, got {self.image_size}")
         if self.limit is not None and self.limit < 50:
             raise ValueError(f"limit must be at least 50 images, got {self.limit}")
 
@@ -77,23 +139,50 @@ class ModelConfig:
     mode: str = "frozen"
     hidden_dim: int = 256
     dropout: float = 0.0
+    # How tokens become one feature vector; see POOLINGS.
+    pooling: str = "cls"
+    # Concatenate the pooled output of the last N transformer layers. The
+    # paper's section 6 proposes exactly this ("+ms": concatenating patch
+    # tokens from the last 4 layers) as a way to improve dense prediction.
+    n_last_layers: int = 1
 
     def __post_init__(self) -> None:
-        if self.backbone not in BACKBONE_EMBEDDING_DIMS:
+        if self.backbone not in BACKBONES:
             raise ValueError(
-                f"unknown backbone {self.backbone!r}; "
-                f"choose from {sorted(BACKBONE_EMBEDDING_DIMS)}"
+                f"unknown backbone {self.backbone!r}; choose from {sorted(BACKBONES)}"
             )
         if self.mode not in ADAPTATION_MODES:
             raise ValueError(
                 f"unknown mode {self.mode!r}; choose from {list(ADAPTATION_MODES)}"
             )
+        if self.pooling not in POOLINGS:
+            raise ValueError(
+                f"unknown pooling {self.pooling!r}; choose from {list(POOLINGS)}"
+            )
+        if self.n_last_layers < 1:
+            raise ValueError(f"n_last_layers must be >= 1, got {self.n_last_layers}")
         if not 0.0 <= self.dropout < 1.0:
             raise ValueError(f"dropout must be in [0, 1), got {self.dropout}")
 
     @property
+    def spec(self) -> BackboneSpec:
+        return BACKBONES[self.backbone]
+
+    @property
+    def patch_size(self) -> int:
+        return self.spec.patch
+
+    @property
     def embedding_dim(self) -> int:
-        return BACKBONE_EMBEDDING_DIMS[self.backbone]
+        """Width of the feature vector the head consumes.
+
+        Pooling and multi-layer concatenation both widen it, so the head is
+        sized from this rather than from the backbone width directly.
+        """
+        width = self.spec.embed_dim
+        if self.pooling == "cls_patch":
+            width *= 2
+        return width * self.n_last_layers
 
 
 @dataclass
@@ -202,6 +291,13 @@ class RunConfig:
     def __post_init__(self) -> None:
         if self.num_workers < 0:
             raise ValueError(f"num_workers must be >= 0, got {self.num_workers}")
+        patch = self.model.patch_size
+        if self.data.image_size % patch != 0:
+            raise ValueError(
+                f"image_size {self.data.image_size} is not a multiple of the "
+                f"{self.model.backbone} patch size {patch}; "
+                f"try {patch * round(self.data.image_size / patch)}"
+            )
 
     @property
     def run_dir(self) -> Path:
