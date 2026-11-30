@@ -1,8 +1,7 @@
 # AstroDINO — reproducing DINO / DINOv2 on DESI Legacy Survey galaxies
 
 A runnable reproduction of **"AstroDINO: Self-Supervised Learning on Astronomical
-Images"** (Viraj Manwadkar & Sagar Kapare, Stanford), built as a seeded,
-configurable Python package rather than a notebook.
+Images"** (Viraj Manwadkar & Sagar Kapare, Stanford).
 
 The paper asks a narrow and useful question: *do DINOv2 features, trained on
 ImageNet-style natural images, carry information that is meaningful for
