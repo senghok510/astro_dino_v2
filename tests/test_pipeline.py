@@ -59,6 +59,51 @@ def test_cache_fingerprint_changes_with_preprocessing(smoke_config, stub_backbon
     assert run_extract(changed).fingerprint != run_extract(smoke_config).fingerprint
 
 
+def test_cache_fingerprint_distinguishes_every_pooling_mode():
+    """Regression: pooling and depth change the embeddings, so they must change
+    the cache key. They are not implied by embedding_dim -- cls and patch_mean
+    share a width, and cls_patch at one layer matches cls at two -- so keying on
+    width alone silently served one mode's features for another."""
+    from astrodino.config import DataConfig, ModelConfig
+    from astrodino.data import load_galaxies
+    from astrodino.features import cache_metadata, fingerprint
+
+    data = DataConfig(dataset_id="synthetic", revision=None, limit=60, image_size=56)
+    bundle = load_galaxies(data)
+
+    digests = {}
+    for pooling in ("cls", "patch_mean", "cls_patch"):
+        for layers in (1, 2):
+            model = ModelConfig(
+                backbone="dinov2_vits14", pooling=pooling, n_last_layers=layers
+            )
+            digests[(pooling, layers)] = fingerprint(cache_metadata(bundle, data, model))
+
+    assert len(set(digests.values())) == len(digests), (
+        "cache fingerprints collided across pooling modes: "
+        f"{sorted((k, v) for k, v in digests.items())}"
+    )
+    # The specific pairs that used to collide.
+    assert digests[("cls", 1)] != digests[("patch_mean", 1)]
+    assert digests[("cls_patch", 1)] != digests[("cls", 2)]
+
+
+def test_cache_fingerprint_distinguishes_backbones():
+    from astrodino.config import DataConfig, ModelConfig
+    from astrodino.data import load_galaxies
+    from astrodino.features import cache_metadata, fingerprint
+
+    data = DataConfig(dataset_id="synthetic", revision=None, limit=60, image_size=224)
+    bundle = load_galaxies(data)
+    digests = {
+        name: fingerprint(cache_metadata(bundle, data, ModelConfig(backbone=name)))
+        for name in ("dinov2_vits14", "dinov3_vits16", "dinov2_vitl14", "dinov3_vitl16")
+    }
+    # dinov2_vits14 and dinov3_vits16 are both 384-d: only the name and patch
+    # size tell them apart.
+    assert len(set(digests.values())) == 4
+
+
 def test_train_frozen_probe_writes_every_artefact(smoke_config, stub_backbone):
     payload = run_train(smoke_config)
     run_dir = smoke_config.run_dir

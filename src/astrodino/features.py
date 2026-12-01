@@ -71,6 +71,12 @@ def cache_metadata(
         "n_images": len(bundle),
         "backbone": model_cfg.backbone,
         "embedding_dim": model_cfg.embedding_dim,
+        # Both of these change the embeddings. embedding_dim does not imply
+        # them: cls and patch_mean produce the same width from different
+        # tokens, and cls_patch at one layer matches cls at two.
+        "pooling": model_cfg.pooling,
+        "n_last_layers": model_cfg.n_last_layers,
+        "patch_size": model_cfg.patch_size,
         "image_size": data_cfg.image_size,
         "interpolation": "bicubic",
         "normalize_mean": list(data_cfg.normalize_mean),
@@ -151,9 +157,10 @@ def load_or_extract(
                 )
         LOGGER.warning("Cache at %s does not match this configuration; re-extracting", path)
 
-    from .backbones import load_dinov2
+    from .backbones import FeatureBackbone
 
-    backbone = load_dinov2(model_cfg.backbone, device=device, eval_mode=True)
+    backbone = FeatureBackbone(model_cfg).to(device)
+    backbone.eval()
     backbone.requires_grad_(False)
 
     dataset = GalaxyImageDataset(
